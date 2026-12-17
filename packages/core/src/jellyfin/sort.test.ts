@@ -2,11 +2,11 @@ import { before, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 // Use the normal core entry point to initialise the dependency graph.
 import '../index.js';
-import { settingsStore } from '../config/index.js';
+import { config as appConfig, settingsStore } from '../config/index.js';
 import { SettingsRepository } from '../db/repositories/settings.js';
 import type { MetaPreview } from '../db/schemas.js';
 import type { AIOStreams } from '../main/index.js';
-import type { Catalog } from './dto.js';
+import { buildContentItem, type Catalog } from './dto.js';
 import { getCatalogPage } from './library.js';
 import {
   isPlainNameSort,
@@ -235,11 +235,61 @@ describe('sortCatalogEntries', () => {
   });
 });
 
+describe('the sort menu', () => {
+  // Catalog order is popularity order. tt2 is the oldest film and the newest
+  // arrival; tt3 has no arrival date, so DateCreated falls back to its premiere.
+  const feed = [
+    entry('tt1', 'Charlie', {
+      released: '2020-01-01T00:00:00.000Z',
+      arrivedAt: '2026-01-10T00:00:00.000Z',
+    }),
+    entry('tt2', 'Bravo', {
+      released: '1999-01-01T00:00:00.000Z',
+      arrivedAt: '2026-03-01T00:00:00.000Z',
+    }),
+    entry('tt3', 'Alpha', { released: '2026-02-01T00:00:00.000Z' }),
+  ];
+  const order = (sortBy: string, sortOrder: string) => {
+    const terms = parseLibrarySort([sortBy], [sortOrder]);
+    return ids(terms ? sortCatalogEntries(feed, terms) : feed);
+  };
+
+  it('maps each choice', () => {
+    // Most Popular
+    assert.deepEqual(order('Default', 'Ascending'), ['tt1', 'tt2', 'tt3']);
+    // Reverse Order
+    assert.deepEqual(order('Default', 'Descending'), ['tt3', 'tt2', 'tt1']);
+    // Title A-Z
+    assert.deepEqual(order('SortName', 'Ascending'), ['tt3', 'tt2', 'tt1']);
+    // Recently Added
+    assert.deepEqual(order('DateCreated', 'Descending'), ['tt2', 'tt3', 'tt1']);
+    // Release Date
+    assert.deepEqual(order('PremiereDate', 'Descending'), [
+      'tt3',
+      'tt1',
+      'tt2',
+    ]);
+  });
+
+  it('shows the arrival as DateCreated, else the premiere', () => {
+    const ctx = { uuid: 'u', serverId: 's' };
+    const added = buildContentItem(ctx, feed[1]);
+    assert.equal(added.DateCreated, '2026-03-01T00:00:00.000Z');
+    assert.equal(added.PremiereDate, '1999-01-01T00:00:00.000Z');
+    const plain = buildContentItem(ctx, feed[2]);
+    assert.equal(plain.DateCreated, '2026-02-01T00:00:00.000Z');
+  });
+});
+
 describe('getCatalogPage maxRead', () => {
   before(async () => {
     mock.method(SettingsRepository, 'getAll', async () => []);
     mock.method(SettingsRepository, 'getVersion', async () => 0);
     await settingsStore.initialise();
+  });
+
+  it('sorts up to 2000 titles by default', () => {
+    assert.equal(appConfig.jellyfin.maxSortItems, 2000);
   });
 
   const PAGE = 20;

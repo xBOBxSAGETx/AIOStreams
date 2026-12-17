@@ -455,7 +455,7 @@ export function buildContentItem(
     ...baseItem(ctx, id, name, jellyfinType, folder),
     OriginalTitle: enrichment.originalTitle ?? name,
     MediaType: jellyfinType === 'Movie' ? 'Video' : undefined,
-    DateCreated: premiere ?? EPOCH_DATE,
+    DateCreated: enrichment.arrived ?? premiere ?? EPOCH_DATE,
     CanDownload: jellyfinType === 'Movie',
     Overview: (meta.description as string | undefined) ?? undefined,
     Taglines: enrichment.tagline ? [enrichment.tagline] : [],
