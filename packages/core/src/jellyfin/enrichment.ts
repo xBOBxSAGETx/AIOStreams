@@ -49,6 +49,8 @@ export interface Enrichment {
   airTime?: string;
   year?: number;
   premiere?: string;
+  /** When the title arrived on the service (the feed's `arrivedAt`). */
+  arrived?: string;
   runtimeMs?: number;
   /** genre name -> catalog that a discover link points at */
   genreTargets: Map<string, { type: string; catalogId: string }>;
@@ -445,6 +447,7 @@ export function readEnrichment(input: MetaPreview | Meta): Enrichment {
       parseYear(meta.releaseInfo) ??
       parseYear(meta.released),
     premiere: toIso(meta.released),
+    arrived: toIso(meta.arrivedAt),
     runtimeMs: parseRuntimeMs(meta.runtime),
     genreTargets: genreTargetsFrom(meta),
   };

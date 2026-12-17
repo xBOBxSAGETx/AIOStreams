@@ -20,7 +20,8 @@ export const LIBRARY_SORT_KEYS = [
   'runtime',
 ] as const;
 
-export type LibrarySortKey = (typeof LIBRARY_SORT_KEYS)[number];
+/** `catalog` is the entry's place in the catalog, for reversing its order. */
+export type LibrarySortKey = (typeof LIBRARY_SORT_KEYS)[number] | 'catalog';
 
 export interface LibrarySortTerm {
   key: LibrarySortKey;
@@ -39,8 +40,8 @@ function keyFor(value: string): LibrarySortKey | undefined {
 
 /**
  * The order a request asks a library for, or null when catalog order stands:
- * nothing asked, `Random` or `Default` first, or no key a catalog entry can
- * answer. As Jellyfin pairs them, `SortOrder[i]` goes with `SortBy[i]` and keys
+ * nothing asked, `Random` or an ascending `Default` first, or no key a catalog
+ * entry can answer. A descending `Default` asks for catalog order reversed. As Jellyfin pairs them, `SortOrder[i]` goes with `SortBy[i]` and keys
  * past the last order take the first one given, else ascending. Keys an entry
  * cannot answer (play state, folders, studios) are passed over; `Default`
  * ends the list, since catalog order already breaks every tie. With
@@ -74,7 +75,12 @@ export function parseLibrarySort(
   options: LibrarySortOptions = {}
 ): LibrarySortTerm[] | null {
   const first = sortBy[0]?.toLowerCase();
-  if (!first || first === 'random' || first === 'default') return null;
+  if (!first || first === 'random') return null;
+  if (first === 'default') {
+    return sortOrder[0]?.toLowerCase().startsWith('desc')
+      ? [{ key: 'catalog', descending: true }]
+      : null;
+  }
   if (options.plainNameKeepsCatalogOrder && isPlainNameSort(sortBy, sortOrder))
     return null;
   const orders = sortOrder.map((o) => o.toLowerCase().startsWith('desc'));
@@ -100,17 +106,22 @@ type SortValue = string | number | undefined;
 function valueOf(
   key: LibrarySortKey,
   entry: MetaPreview,
-  enrichment: () => Enrichment
+  enrichment: () => Enrichment,
+  index: number
 ): SortValue {
   const meta = entry as MetaPreview & Record<string, unknown>;
   switch (key) {
+    case 'catalog':
+      return index;
     case 'sortname':
       return sortNameFor((meta.name as string | undefined) ?? meta.id);
     case 'premieredate':
     case 'datecreated': {
-      // An item without a premiere shows a placeholder DateCreated; that is
+      // DateCreated is the arrival on the service when the feed says, else the
+      // premiere. An item with neither shows a placeholder DateCreated; that is
       // not a date, so it sorts as missing.
-      const iso = enrichment().premiere ?? toIso(meta.released);
+      const arrived = key === 'datecreated' ? enrichment().arrived : undefined;
+      const iso = arrived ?? enrichment().premiere ?? toIso(meta.released);
       return iso ? Date.parse(iso) : undefined;
     }
     case 'productionyear':
@@ -149,7 +160,7 @@ export function sortCatalogEntries(
     return {
       entry,
       index,
-      values: terms.map((t) => valueOf(t.key, entry, lazy)),
+      values: terms.map((t) => valueOf(t.key, entry, lazy, index)),
     };
   });
   decorated.sort((a, b) => {
